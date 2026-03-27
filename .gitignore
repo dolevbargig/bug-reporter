@@ -24,3 +24,11 @@ npm-debug.log*
 
 # TypeScript
 *.tsbuildinfo
+
+# SQLite database and uploaded files — generated at runtime, not part of the repo
+server/data/
+server/uploads/*.png
+server/uploads/*.jpg
+server/uploads/*.JPG
+server/uploads/*.jpeg
+server/uploads/*.pdf
