@@ -207,6 +207,7 @@ export function AdminDashboardPage() {
   const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
   // Which email has a pending block/unblock request
   const [blockLoading, setBlockLoading] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'reports' | 'blocked'>('reports');
 
   useEffect(() => {
     // Load reports and blocked users in parallel
@@ -357,90 +358,113 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
-      {/* Reports table */}
-      {reports.length === 0 ? (
-        <div className="table-card">
-          <div className="state-box"><p>No reports yet.</p></div>
+      {/* Tabs */}
+      <div className="table-card">
+        <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
+          {(['reports', 'blocked'] as const).map(t => (
+            <button
+              key={t}
+              onClick={() => setActiveTab(t)}
+              style={{
+                padding: '12px 20px',
+                fontWeight: 600,
+                fontSize: '0.875rem',
+                background: 'none',
+                border: 'none',
+                borderBottom: activeTab === t ? '2px solid var(--primary)' : '2px solid transparent',
+                color: activeTab === t ? 'var(--primary)' : 'var(--text-muted)',
+                cursor: 'pointer',
+                transition: 'color 0.15s',
+                marginBottom: '-1px',
+              }}
+            >
+              {t === 'reports'
+                ? `All Reports ${total > 0 ? `(${total})` : ''}`
+                : `Blocked Users ${blockedUsers.length > 0 ? `(${blockedUsers.length})` : ''}`}
+            </button>
+          ))}
         </div>
-      ) : (
-        <div className="table-card">
-          <div className="table-card-header">
-            <h2>All Reports</h2>
-            <span className="meta">Click a row to expand the full write-up</span>
-          </div>
-          <div className="reports-table-wrapper" style={{ margin: 0 }}>
-            <table className="reports-table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Type</th>
-                  <th>Severity <span style={{ fontWeight: 400, textTransform: 'none', fontSize: '0.72rem' }}>(admin sets)</span></th>
-                  <th>Reporter</th>
-                  <th>Date</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reports.map(report => (
-                  <ReportRow
-                    key={report.id}
-                    report={report}
-                    onStatusChange={handleStatusChange}
-                    onSeverityChange={handleSeverityChange}
-                    onDelete={handleDelete}
-                    onBlock={handleBlock}
-                    onUnblock={handleUnblock}
-                    blockedEmails={blockedEmailSet}
-                    blockLoading={blockLoading}
-                    actionLoading={actionLoading}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
-      {/* Blocked Users section */}
-      <div className="table-card" style={{ marginTop: '24px' }}>
-        <div className="table-card-header">
-          <h2>Blocked Users</h2>
-          <span className="meta">{blockedUsers.length} blocked</span>
-        </div>
-        {blockedUsers.length === 0 ? (
-          <div className="state-box" style={{ padding: '24px' }}>
-            <p>No blocked users.</p>
-          </div>
-        ) : (
-          <div className="reports-table-wrapper" style={{ margin: 0 }}>
-            <table className="reports-table">
-              <thead>
-                <tr>
-                  <th>Email</th>
-                  <th>Reason</th>
-                  <th style={{ width: '120px' }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {blockedUsers.map(u => (
-                  <tr key={u.email}>
-                    <td style={{ fontWeight: 500 }}>{u.email}</td>
-                    <td className="meta">{u.reason || '—'}</td>
-                    <td>
-                      <button
-                        className="btn btn-sm"
-                        disabled={blockLoading === u.email}
-                        onClick={() => handleUnblock(u.email)}
-                        style={{ background: 'none', border: '1.5px solid #86efac', color: '#16a34a', borderRadius: '6px' }}
-                      >
-                        {blockLoading === u.email ? 'Unblocking...' : 'Unblock'}
-                      </button>
-                    </td>
+        {/* Reports tab */}
+        {activeTab === 'reports' && (
+          reports.length === 0 ? (
+            <div className="state-box"><p>No reports yet.</p></div>
+          ) : (
+            <>
+              <div className="table-card-header" style={{ borderTop: 'none' }}>
+                <span className="meta">Click a row to expand the full write-up</span>
+              </div>
+              <div className="reports-table-wrapper" style={{ margin: 0 }}>
+                <table className="reports-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Type</th>
+                      <th>Severity <span style={{ fontWeight: 400, textTransform: 'none', fontSize: '0.72rem' }}>(admin sets)</span></th>
+                      <th>Reporter</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reports.map(report => (
+                      <ReportRow
+                        key={report.id}
+                        report={report}
+                        onStatusChange={handleStatusChange}
+                        onSeverityChange={handleSeverityChange}
+                        onDelete={handleDelete}
+                        onBlock={handleBlock}
+                        onUnblock={handleUnblock}
+                        blockedEmails={blockedEmailSet}
+                        blockLoading={blockLoading}
+                        actionLoading={actionLoading}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )
+        )}
+
+        {/* Blocked Users tab */}
+        {activeTab === 'blocked' && (
+          blockedUsers.length === 0 ? (
+            <div className="state-box" style={{ padding: '32px' }}>
+              <p>No blocked users.</p>
+            </div>
+          ) : (
+            <div className="reports-table-wrapper" style={{ margin: 0 }}>
+              <table className="reports-table">
+                <thead>
+                  <tr>
+                    <th>Email</th>
+                    <th>Reason</th>
+                    <th style={{ width: '120px' }}></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {blockedUsers.map(u => (
+                    <tr key={u.email}>
+                      <td style={{ fontWeight: 500 }}>{u.email}</td>
+                      <td className="meta">{u.reason || '—'}</td>
+                      <td>
+                        <button
+                          className="btn btn-sm"
+                          disabled={blockLoading === u.email}
+                          onClick={() => handleUnblock(u.email)}
+                          style={{ background: 'none', border: '1.5px solid #86efac', color: '#16a34a', borderRadius: '6px' }}
+                        >
+                          {blockLoading === u.email ? 'Unblocking...' : 'Unblock'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
 
