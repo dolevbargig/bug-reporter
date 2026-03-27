@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { ReportPage } from './pages/ReportPage';
-import { ReportsPage } from './pages/ReportsPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { MyReportsPage } from './pages/MyReportsPage';
 import { BugReporterLogo } from './components/BugReporterLogo';
 import './App.css';
@@ -90,7 +90,7 @@ function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/report" element={<RequireAuth><ReportPage /></RequireAuth>} />
             <Route path="/my-reports" element={<RequireAuth><MyReportsPage /></RequireAuth>} />
-            <Route path="/reports" element={<RequireAdmin><ReportsPage /></RequireAdmin>} />
+            <Route path="/reports" element={<RequireAdmin><AdminDashboardPage /></RequireAdmin>} />
           </Route>
         </Routes>
       </AuthProvider>

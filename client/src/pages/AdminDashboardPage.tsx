@@ -151,7 +151,7 @@ function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, actionL
   );
 }
 
-export function ReportsPage() {
+export function AdminDashboardPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

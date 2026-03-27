@@ -15,11 +15,6 @@ function validate(value: string, min = 10): string {
   return '';
 }
 
-function validateEmail(value: string): string {
-  if (!value.trim()) return 'Email is required';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Please enter a valid email';
-  return '';
-}
 
 const STEPS_TEMPLATE = `Users: [e.g. UserA, UserB where UserA is logged in]
 

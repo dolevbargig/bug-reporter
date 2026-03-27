@@ -13,7 +13,7 @@ export interface Report {
   contactName: string;
   contactEmail: string;
 
-  // Set by admin during triage — reporter never touches these
+
   severity?: Severity;
   status: 'NEW' | 'APPROVED' | 'RESOLVED' | 'REJECTED';
   createdAt: number;
