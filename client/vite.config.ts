@@ -5,5 +5,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    host: true, // allows connections from phone on same WiFi
   },
 });
