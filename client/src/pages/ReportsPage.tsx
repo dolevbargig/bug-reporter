@@ -1,34 +1,353 @@
-export function ReportsPage() {
+import { useEffect, useRef, useState } from 'react';
+import { apiClient } from '../api/client';
+import { Report, Severity } from '../types/Report';
+import { AttachmentPreview } from '../components/AttachmentPreview';
+
+function formatDate(ts: number) {
+  return new Date(ts).toLocaleDateString('en-US', {
+    year: 'numeric', month: 'short', day: 'numeric',
+  });
+}
+
+const SEVERITY_STYLE: Record<Severity, { bg: string; color: string }> = {
+  Critical: { bg: '#fef2f2', color: '#dc2626' },
+  High:     { bg: '#fff7ed', color: '#ea580c' },
+  Medium:   { bg: '#fefce8', color: '#ca8a04' },
+  Low:      { bg: '#f0fdf4', color: '#16a34a' },
+};
+
+const SEVERITIES: Severity[] = ['Critical', 'High', 'Medium', 'Low'];
+
+function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, actionLoading }: {
+  report: Report;
+  onStatusChange: (id: string, status: 'NEW' | 'APPROVED' | 'RESOLVED' | 'REJECTED') => void;
+  onSeverityChange: (id: string, severity: Severity) => void;
+  onDelete: (id: string) => void;
+  actionLoading: string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const busy = actionLoading === report.id;
+  const sev = report.severity as Severity | undefined;
+  const sevStyle = sev ? SEVERITY_STYLE[sev] : null;
 
   return (
-    <div className="page">
-      <h1>Reports List</h1>
+    <>
+      <tr
+        style={{ cursor: 'pointer', background: expanded ? '#f8fafc' : undefined }}
+        onClick={() => setExpanded(e => !e)}
+      >
+        <td data-label="Title">
+          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{report.title || report.description?.slice(0, 50)}</div>
+          <div className="meta">{formatDate(report.createdAt)}</div>
+        </td>
+        <td data-label="Type">
+          <span className="badge">{report.issueType}</span>
+        </td>
 
-      <p className="placeholder-text">
-        <strong>Admin Only:</strong> This page should only be accessible to admin users.
-      </p>
+        {/* Severity — admin sets this, reporter never sees it */}
+        <td data-label="Severity" onClick={e => e.stopPropagation()}>
+          <select
+            value={sev ?? ''}
+            onChange={e => {
+              const val = e.target.value;
+              // Guard: ignore the placeholder option
+              if (!val) return;
+              onSeverityChange(report.id, val as Severity);
+            }}
+            style={{
+              border: `1.5px solid ${sevStyle ? sevStyle.color : 'var(--border)'}`,
+              borderRadius: '6px',
+              padding: '4px 8px',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: sevStyle ? sevStyle.color : 'var(--text-muted)',
+              background: sevStyle ? sevStyle.bg : 'white',
+              cursor: 'pointer',
+              outline: 'none',
+              minWidth: '100px',
+            }}
+          >
+            <option value="">— Triage —</option>
+            {SEVERITIES.map(s => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </td>
 
-      <p className="placeholder-text">
-        TODO: Implement reports list with loading, error, and empty states.
-      </p>
+        <td data-label="Reporter">
+          <div style={{ fontSize: '0.875rem' }}>{report.contactName}</div>
+          <div className="meta">{report.contactEmail}</div>
+        </td>
+        <td data-label="Date" className="meta">
+          <div>{formatDate(report.createdAt)}</div>
+          {report.approvedAt && <div style={{ color: '#16a34a' }}>✅ {formatDate(report.approvedAt)}</div>}
+        </td>
 
-      <button className="btn btn-secondary" disabled>
-        Load Reports
-      </button>
+        {/* Status — clickable dropdown: New / Approved / Not Approved / Resolved */}
+        <td data-label="Status" onClick={e => e.stopPropagation()}>
+          <select
+            value={report.status}
+            disabled={busy}
+            onChange={e => onStatusChange(report.id, e.target.value as 'NEW' | 'APPROVED' | 'RESOLVED' | 'REJECTED')}
+            className={`status-select ${
+              report.status === 'NEW'      ? 'status-new' :
+              report.status === 'APPROVED' ? 'status-approved' :
+              report.status === 'REJECTED' ? 'status-rejected' : 'status-resolved'
+            }`}
+          >
+            <option value="NEW">New</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Not Approved</option>
+            <option value="RESOLVED">Resolved</option>
+          </select>
+        </td>
 
-      <div className="placeholder-box">
-        <p>Reports will be displayed here.</p>
-        <p>Each report should show:</p>
-        <ul>
-          <li>Issue type and description</li>
-          <li>Contact name and email</li>
-          <li>Status (NEW / APPROVED / RESOLVED)</li>
-          <li>Created date</li>
-          <li>Approved date (if applicable)</li>
-          <li>Attachment link</li>
-          <li>Action buttons (Approve / Resolve)</li>
-        </ul>
+      </tr>
+
+      {/* Expanded detail panel */}
+      {expanded && (
+        <tr className="detail-row">
+          <td colSpan={6} style={{ padding: 0, borderBottom: '2px solid var(--border)' }}>
+            <div className="detail-panel">
+              <div className="detail-block">
+                <strong>Description</strong>
+                <p>{report.description}</p>
+              </div>
+
+              <div className="detail-block">
+                <strong>Impact</strong>
+                <p>{report.impact}</p>
+              </div>
+
+              <div className="detail-block">
+                <strong>Steps to Reproduce</strong>
+                <pre className="steps-block">{report.stepsToReproduce}</pre>
+              </div>
+
+              {report.proofOfConcept && (
+                <div className="detail-block">
+                  <strong>Proof of Concept</strong>
+                  <pre className="code-block">{report.proofOfConcept}</pre>
+                </div>
+              )}
+
+              <AttachmentPreview url={report.attachmentUrl} />
+            </div>
+
+            {/* Delete lives here — you're already reading the report before deciding */}
+            <div style={{ padding: '10px 24px 14px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                className="btn btn-delete btn-sm"
+                disabled={busy}
+                onClick={() => onDelete(report.id)}
+              >
+                Delete report
+              </button>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+export function ReportsPage() {
+  const [reports, setReports] = useState<Report[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  // Which report ID has a pending server request — disables its status dropdown while in-flight
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+
+  // Undo-delete state: report is removed from UI immediately, API call fires after 5s
+  const [undoToast, setUndoToast] = useState<{ report: Report; secondsLeft: number } | null>(null);
+  const undoTimerRef    = useRef<ReturnType<typeof setTimeout>  | null>(null); // fires the actual delete
+  const undoCountdownRef = useRef<ReturnType<typeof setInterval> | null>(null); // ticks the countdown display
+
+  useEffect(() => {
+    apiClient.getReports()
+      .then(setReports)
+      .catch(() => setError('Failed to load reports. Is the server running?'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleStatusChange = async (id: string, status: 'NEW' | 'APPROVED' | 'RESOLVED' | 'REJECTED') => {
+    setActionLoading(id);
+    try {
+      const updated = await apiClient.setStatus(id, status);
+      setReports(prev => prev.map(r => r.id === id ? updated : r));
+    } catch { alert('Failed to update status'); }
+    finally { setActionLoading(null); }
+  };
+
+  const handleSeverityChange = async (id: string, severity: Severity) => {
+    try {
+      const updated = await apiClient.setSeverity(id, severity);
+      setReports(prev => prev.map(r => r.id === id ? updated : r));
+    } catch { alert('Failed to update severity'); }
+  };
+
+  // Cancel any in-progress undo — called before starting a new delete or when undo is clicked
+  const clearUndo = () => {
+    if (undoTimerRef.current)    clearTimeout(undoTimerRef.current);
+    if (undoCountdownRef.current) clearInterval(undoCountdownRef.current);
+  };
+
+  const handleDelete = (id: string) => {
+    const report = reports.find(r => r.id === id);
+    if (!report) return;
+
+    // Remove from UI immediately
+    setReports(prev => prev.filter(r => r.id !== id));
+
+    // Clear any existing undo toast first
+    clearUndo();
+    if (undoToast) {
+      // Previous pending delete — commit it to server now before starting a new one
+      apiClient.deleteReport(undoToast.report.id).catch(() => {});
+    }
+
+    setUndoToast({ report, secondsLeft: 5 });
+
+    // Countdown display
+    undoCountdownRef.current = setInterval(() => {
+      setUndoToast(prev => prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null);
+    }, 1000);
+
+    // After 5s — commit the delete to the server
+    undoTimerRef.current = setTimeout(async () => {
+      clearInterval(undoCountdownRef.current!);
+      setUndoToast(null);
+      try { await apiClient.deleteReport(id); }
+      catch { alert('Failed to delete report'); }
+    }, 5000);
+  };
+
+  const handleUndo = () => {
+    if (!undoToast) return;
+    clearUndo();
+    // Put the report back
+    setReports(prev => [undoToast.report, ...prev].sort((a, b) => b.createdAt - a.createdAt));
+    setUndoToast(null);
+  };
+
+  if (loading) return (
+    <div className="page-dashboard">
+      <div className="state-box"><div className="spinner" /><p>Loading reports...</p></div>
+    </div>
+  );
+
+  if (error) return (
+    <div className="page-dashboard">
+      <h1 style={{ marginBottom: '16px' }}>Reports Dashboard</h1>
+      <p className="error-message">{error}</p>
+    </div>
+  );
+
+  // Compute summary counts for the stats row — fast enough without memoization at this scale
+  const total     = reports.length;
+  const newCount  = reports.filter(r => r.status === 'NEW').length;
+  const approved  = reports.filter(r => r.status === 'APPROVED').length;
+  const resolved  = reports.filter(r => r.status === 'RESOLVED').length;
+  const critical  = reports.filter(r => r.severity === 'Critical').length;
+  const high      = reports.filter(r => r.severity === 'High').length;
+  const untriaged = reports.filter(r => !r.severity).length;
+
+  const stats = [
+    { label: 'Total',     value: total,     color: '#6b7280' },
+    { label: 'New',       value: newCount,   color: '#3b82f6' },
+    { label: 'Approved',  value: approved,   color: '#f59e0b' },
+    { label: 'Resolved',  value: resolved,   color: '#22c55e' },
+    { label: '🔴 Critical', value: critical, color: '#dc2626' },
+    { label: '🟠 High',    value: high,      color: '#ea580c' },
+    { label: 'Untriaged', value: untriaged,  color: '#94a3b8' },
+  ];
+
+  return (
+    <div className="page-dashboard">
+
+      {/* Header */}
+      <div style={{ marginBottom: '20px' }}>
+        <h1 style={{ margin: 0, fontSize: '1.5rem' }}>Reports Dashboard</h1>
+        <p className="meta" style={{ marginTop: '4px' }}>
+          {total} report{total !== 1 ? 's' : ''} · {untriaged} untriaged
+        </p>
       </div>
+
+      {/* Stats row */}
+      <div className="stats-row">
+        {stats.map(s => (
+          <div key={s.label} className="stat-card">
+            <div className="stat-value" style={{ color: s.color }}>{s.value}</div>
+            <div className="stat-label">{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Table card */}
+      {reports.length === 0 ? (
+        <div className="table-card">
+          <div className="state-box"><p>No reports yet.</p></div>
+        </div>
+      ) : (
+        <div className="table-card">
+          <div className="table-card-header">
+            <h2>All Reports</h2>
+            <span className="meta">Click a row to expand the full write-up</span>
+          </div>
+          <div className="reports-table-wrapper" style={{ margin: 0 }}>
+            <table className="reports-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Type</th>
+                  <th>Severity <span style={{ fontWeight: 400, textTransform: 'none', fontSize: '0.72rem' }}>(admin sets)</span></th>
+                  <th>Reporter</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reports.map(report => (
+                  <ReportRow
+                    key={report.id}
+                    report={report}
+                    onStatusChange={handleStatusChange}
+                    onSeverityChange={handleSeverityChange}
+                    onDelete={handleDelete}
+                    actionLoading={actionLoading}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Undo toast */}
+      {undoToast && (
+        <div style={{
+          position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
+          background: '#1e293b', color: 'white',
+          padding: '12px 20px', borderRadius: '10px',
+          display: 'flex', alignItems: 'center', gap: '16px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
+          fontSize: '0.9rem', zIndex: 1000,
+          animation: 'slideUp 0.2s ease',
+        }}>
+          <span>Report deleted</span>
+          <button
+            onClick={handleUndo}
+            style={{
+              background: 'none', border: '1.5px solid rgba(255,255,255,0.4)',
+              color: 'white', borderRadius: '6px',
+              padding: '4px 12px', cursor: 'pointer',
+              fontSize: '0.85rem', fontWeight: 600,
+            }}
+          >
+            Undo ({undoToast.secondsLeft}s)
+          </button>
+        </div>
+      )}
     </div>
   );
 }
