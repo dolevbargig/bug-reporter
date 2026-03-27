@@ -3,6 +3,11 @@ import { apiClient } from '../api/client';
 import { Report, Severity } from '../types/Report';
 import { AttachmentPreview } from '../components/AttachmentPreview';
 
+interface BlockedUser {
+  email: string;
+  reason: string | null;
+}
+
 function formatDate(ts: number) {
   return new Date(ts).toLocaleDateString('en-US', {
     year: 'numeric', month: 'short', day: 'numeric',
@@ -18,17 +23,23 @@ const SEVERITY_STYLE: Record<Severity, { bg: string; color: string }> = {
 
 const SEVERITIES: Severity[] = ['Critical', 'High', 'Medium', 'Low'];
 
-function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, actionLoading }: {
+function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, onBlock, onUnblock, blockedEmails, blockLoading, actionLoading }: {
   report: Report;
   onStatusChange: (id: string, status: 'NEW' | 'APPROVED' | 'RESOLVED' | 'REJECTED') => void;
   onSeverityChange: (id: string, severity: Severity) => void;
   onDelete: (id: string) => void;
+  onBlock: (email: string) => void;
+  onUnblock: (email: string) => void;
+  blockedEmails: Set<string>;
+  blockLoading: string | null;
   actionLoading: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const busy = actionLoading === report.id;
   const sev = report.severity as Severity | undefined;
   const sevStyle = sev ? SEVERITY_STYLE[sev] : null;
+  const isBlocked = blockedEmails.has(report.contactEmail.toLowerCase());
+  const blockBusy = blockLoading === report.contactEmail;
 
   return (
     <>
@@ -76,7 +87,14 @@ function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, actionL
 
         <td data-label="Reporter">
           <div style={{ fontSize: '0.875rem' }}>{report.contactName}</div>
-          <div className="meta">{report.contactEmail}</div>
+          <div className="meta" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {report.contactEmail}
+            {isBlocked && (
+              <span style={{ fontSize: '0.7rem', background: '#fee2e2', color: '#991b1b', borderRadius: '4px', padding: '1px 5px', fontWeight: 600 }}>
+                Blocked
+              </span>
+            )}
+          </div>
         </td>
         <td data-label="Date" className="meta">
           <div>{formatDate(report.createdAt)}</div>
@@ -134,8 +152,31 @@ function ReportRow({ report, onStatusChange, onSeverityChange, onDelete, actionL
               <AttachmentPreview url={report.attachmentUrl} />
             </div>
 
-            {/* Delete lives here — you're already reading the report before deciding */}
-            <div style={{ padding: '10px 24px 14px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+            {/* Action footer — block user on the left, delete report on the right */}
+            <div style={{ padding: '10px 24px 14px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span className="meta">{report.contactEmail}</span>
+                {isBlocked ? (
+                  <button
+                    className="btn btn-sm"
+                    disabled={blockBusy}
+                    onClick={() => onUnblock(report.contactEmail)}
+                    style={{ background: 'none', border: '1.5px solid #86efac', color: '#16a34a', borderRadius: '6px' }}
+                  >
+                    {blockBusy ? 'Unblocking...' : 'Unblock user'}
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-sm"
+                    disabled={blockBusy}
+                    onClick={() => onBlock(report.contactEmail)}
+                    style={{ background: 'none', border: '1.5px solid #fca5a5', color: '#dc2626', borderRadius: '6px' }}
+                  >
+                    {blockBusy ? 'Blocking...' : 'Block user'}
+                  </button>
+                )}
+              </div>
+
               <button
                 className="btn btn-delete btn-sm"
                 disabled={busy}
@@ -160,13 +201,21 @@ export function AdminDashboardPage() {
 
   // Undo-delete state: report is removed from UI immediately, API call fires after 5s
   const [undoToast, setUndoToast] = useState<{ report: Report; secondsLeft: number } | null>(null);
-  const undoTimerRef    = useRef<ReturnType<typeof setTimeout>  | null>(null); // fires the actual delete
+  const undoTimerRef     = useRef<ReturnType<typeof setTimeout>  | null>(null); // fires the actual delete
   const undoCountdownRef = useRef<ReturnType<typeof setInterval> | null>(null); // ticks the countdown display
 
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+  // Which email has a pending block/unblock request
+  const [blockLoading, setBlockLoading] = useState<string | null>(null);
+
   useEffect(() => {
-    apiClient.getReports()
-      .then(setReports)
-      .catch(() => setError('Failed to load reports. Is the server running?'))
+    // Load reports and blocked users in parallel
+    Promise.all([apiClient.getReports(), apiClient.getBlockedUsers()])
+      .then(([fetchedReports, fetchedBlocked]) => {
+        setReports(fetchedReports);
+        setBlockedUsers(fetchedBlocked);
+      })
+      .catch(() => setError('Failed to load data. Is the server running?'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -188,7 +237,7 @@ export function AdminDashboardPage() {
 
   // Cancel any in-progress undo — called before starting a new delete or when undo is clicked
   const clearUndo = () => {
-    if (undoTimerRef.current)    clearTimeout(undoTimerRef.current);
+    if (undoTimerRef.current)     clearTimeout(undoTimerRef.current);
     if (undoCountdownRef.current) clearInterval(undoCountdownRef.current);
   };
 
@@ -230,6 +279,28 @@ export function AdminDashboardPage() {
     setUndoToast(null);
   };
 
+  const handleBlock = async (email: string) => {
+    const reason = window.prompt(`Reason for blocking ${email} (optional):`);
+    // prompt returns null when user presses Cancel — abort
+    if (reason === null) return;
+    setBlockLoading(email);
+    try {
+      await apiClient.blockUser(email, reason);
+      const updated = await apiClient.getBlockedUsers();
+      setBlockedUsers(updated);
+    } catch { alert('Failed to block user'); }
+    finally { setBlockLoading(null); }
+  };
+
+  const handleUnblock = async (email: string) => {
+    setBlockLoading(email);
+    try {
+      await apiClient.unblockUser(email);
+      setBlockedUsers(prev => prev.filter(u => u.email.toLowerCase() !== email.toLowerCase()));
+    } catch { alert('Failed to unblock user'); }
+    finally { setBlockLoading(null); }
+  };
+
   if (loading) return (
     <div className="page-dashboard">
       <div className="state-box"><div className="spinner" /><p>Loading reports...</p></div>
@@ -253,14 +324,17 @@ export function AdminDashboardPage() {
   const untriaged = reports.filter(r => !r.severity).length;
 
   const stats = [
-    { label: 'Total',     value: total,     color: '#6b7280' },
-    { label: 'New',       value: newCount,   color: '#3b82f6' },
-    { label: 'Approved',  value: approved,   color: '#f59e0b' },
-    { label: 'Resolved',  value: resolved,   color: '#22c55e' },
-    { label: '🔴 Critical', value: critical, color: '#dc2626' },
-    { label: '🟠 High',    value: high,      color: '#ea580c' },
-    { label: 'Untriaged', value: untriaged,  color: '#94a3b8' },
+    { label: 'Total',       value: total,     color: '#6b7280' },
+    { label: 'New',         value: newCount,  color: '#3b82f6' },
+    { label: 'Approved',    value: approved,  color: '#f59e0b' },
+    { label: 'Resolved',    value: resolved,  color: '#22c55e' },
+    { label: '🔴 Critical', value: critical,  color: '#dc2626' },
+    { label: '🟠 High',     value: high,      color: '#ea580c' },
+    { label: 'Untriaged',   value: untriaged, color: '#94a3b8' },
   ];
+
+  // Pre-compute as a Set so ReportRow lookups are O(1)
+  const blockedEmailSet = new Set(blockedUsers.map(u => u.email.toLowerCase()));
 
   return (
     <div className="page-dashboard">
@@ -283,7 +357,7 @@ export function AdminDashboardPage() {
         ))}
       </div>
 
-      {/* Table card */}
+      {/* Reports table */}
       {reports.length === 0 ? (
         <div className="table-card">
           <div className="state-box"><p>No reports yet.</p></div>
@@ -314,6 +388,10 @@ export function AdminDashboardPage() {
                     onStatusChange={handleStatusChange}
                     onSeverityChange={handleSeverityChange}
                     onDelete={handleDelete}
+                    onBlock={handleBlock}
+                    onUnblock={handleUnblock}
+                    blockedEmails={blockedEmailSet}
+                    blockLoading={blockLoading}
                     actionLoading={actionLoading}
                   />
                 ))}
@@ -322,6 +400,49 @@ export function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Blocked Users section */}
+      <div className="table-card" style={{ marginTop: '24px' }}>
+        <div className="table-card-header">
+          <h2>Blocked Users</h2>
+          <span className="meta">{blockedUsers.length} blocked</span>
+        </div>
+        {blockedUsers.length === 0 ? (
+          <div className="state-box" style={{ padding: '24px' }}>
+            <p>No blocked users.</p>
+          </div>
+        ) : (
+          <div className="reports-table-wrapper" style={{ margin: 0 }}>
+            <table className="reports-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Reason</th>
+                  <th style={{ width: '120px' }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {blockedUsers.map(u => (
+                  <tr key={u.email}>
+                    <td style={{ fontWeight: 500 }}>{u.email}</td>
+                    <td className="meta">{u.reason || '—'}</td>
+                    <td>
+                      <button
+                        className="btn btn-sm"
+                        disabled={blockLoading === u.email}
+                        onClick={() => handleUnblock(u.email)}
+                        style={{ background: 'none', border: '1.5px solid #86efac', color: '#16a34a', borderRadius: '6px' }}
+                      >
+                        {blockLoading === u.email ? 'Unblocking...' : 'Unblock'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Undo toast */}
       {undoToast && (

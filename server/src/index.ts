@@ -204,6 +204,49 @@ app.delete('/api/reports/:id', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
+// GET /api/users/blocked — list all blocked users
+app.get('/api/users/blocked', (_req: Request, res: Response) => {
+  const blocked = db
+    .prepare("SELECT email, reason FROM user_statuses WHERE status = 'blacklisted' ORDER BY email")
+    .all() as { email: string; reason: string | null }[];
+  res.json(blocked);
+});
+
+// POST /api/users/block — block a user (body: { email, reason? })
+app.post('/api/users/block', (req: Request, res: Response) => {
+  const { email, reason } = req.body;
+
+  if (!email) {
+    res.status(400).json({ error: 'Email is required' });
+    return;
+  }
+
+  // Protect admin accounts — can never be blocked
+  const existing = db
+    .prepare('SELECT status FROM user_statuses WHERE LOWER(email) = LOWER(?)')
+    .get(email) as { status: string } | undefined;
+
+  if (existing?.status === 'admin') {
+    res.status(403).json({ error: 'Cannot block an admin account' });
+    return;
+  }
+
+  db.prepare(
+    'INSERT OR REPLACE INTO user_statuses (email, status, reason) VALUES (LOWER(?), ?, ?)'
+  ).run(email, 'blacklisted', reason || null);
+
+  res.json({ success: true });
+});
+
+// DELETE /api/users/block/:email — unblock a user
+app.delete('/api/users/block/:email', (req: Request, res: Response) => {
+  const email = decodeURIComponent(req.params.email);
+  db.prepare(
+    "DELETE FROM user_statuses WHERE LOWER(email) = LOWER(?) AND status = 'blacklisted'"
+  ).run(email);
+  res.json({ success: true });
+});
+
 // GET /api/health
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok' });

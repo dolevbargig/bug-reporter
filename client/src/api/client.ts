@@ -88,6 +88,23 @@ class ApiClient {
   async deleteReport(id: string): Promise<void> {
     await this.request(`/api/reports/${id}`, { method: 'DELETE' });
   }
+
+  async getBlockedUsers(): Promise<{ email: string; reason: string | null }[]> {
+    return this.request('/api/users/blocked');
+  }
+
+  async blockUser(email: string, reason?: string): Promise<{ success: boolean }> {
+    return this.request('/api/users/block', {
+      method: 'POST',
+      body: JSON.stringify({ email, reason }),
+    });
+  }
+
+  async unblockUser(email: string): Promise<{ success: boolean }> {
+    return this.request(`/api/users/block/${encodeURIComponent(email)}`, {
+      method: 'DELETE',
+    });
+  }
 }
 
 export const apiClient = new ApiClient(API_BASE_URL);
