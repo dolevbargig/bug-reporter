@@ -55,8 +55,8 @@ That meant thinking carefully about every interaction: how status changes work, 
 - Click to expand full details and attachment
 
 **Admin dashboard**
-- Stats row — total, new, approved, resolved, critical, high, untriaged
-- Status column is a live dropdown per row: New / Approved / Not Approved / Resolved — always reversible
+- Stats row with live counts across all report states and severity levels
+- Status column is a live dropdown per row: New / Approved / Not Approved / Resolved
 - Severity triage (Critical / High / Medium / Low) — admin-only, reporters never see it
 - Delete with a 5-second undo toast — disappears immediately, one click to bring it back
 - Click any row to expand the full write-up, attachments open full-screen
