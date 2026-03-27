@@ -60,6 +60,8 @@ That meant thinking carefully about every interaction: how status changes work, 
 - Severity triage (Critical / High / Medium / Low) — admin-only, reporters never see it
 - Delete with a 5-second undo toast — disappears immediately, one click to bring it back
 - Click any row to expand the full write-up, attachments open full-screen
+- Block/unblock users directly from the report detail panel — blocked users can't log in
+- Blocked Users tab shows all blocked accounts with reason and one-click unblock
 
 **Storage**
 - SQLite at `server/data/bugreporter.db`, created on first run
